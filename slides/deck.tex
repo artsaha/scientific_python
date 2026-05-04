@@ -1,0 +1,276 @@
+\documentclass[aspectratio=169]{beamer}
+
+\usetheme{Madrid}
+\usecolortheme{default}
+
+\usepackage{amsmath}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{tikz}
+\usepackage{listings}
+\usetikzlibrary{arrows.meta, positioning}
+
+\tikzset{
+  workflowbox/.style={
+    draw,
+    rounded corners=2pt,
+    fill=blue!8,
+    text width=0.66\linewidth,
+    align=center,
+    minimum height=0.58cm,
+    font=\small
+  },
+  workflowarrow/.style={
+    -{Latex[length=2.2mm]},
+    thick,
+    blue!55!black
+  }
+}
+
+\lstdefinestyle{pythonlight}{
+  language=Python,
+  basicstyle=\ttfamily\scriptsize,
+  keywordstyle=\color{blue!65!black},
+  stringstyle=\color{green!45!black},
+  commentstyle=\color{gray!70!black},
+  backgroundcolor=\color{gray!4},
+  frame=single,
+  rulecolor=\color{gray!35},
+  frameround=tttt,
+  xleftmargin=0.04\linewidth,
+  xrightmargin=0.04\linewidth,
+  framexleftmargin=0.5em,
+  framexrightmargin=0.5em,
+  framesep=0.45em,
+  showstringspaces=false,
+  columns=fullflexible,
+  keepspaces=true
+}
+
+\title{Monte Carlo Portfolio Risk Simulator + PCA}
+\subtitle{Concise Implementation Summary}
+\author{Artur Sahakyan}
+\date{\today}
+
+\begin{document}
+
+\begin{frame}
+  \titlepage
+\end{frame}
+
+\begin{frame}{Workflow}
+  \centering
+  \begin{tikzpicture}[node distance=0.25cm]
+    \node[workflowbox] (load) {Load cached S\&P 500 prices from CSV};
+    \node[workflowbox, below=of load] (availability) {Require at least 500 historical trading days};
+    \node[workflowbox, below=of availability] (returns) {Compute daily log returns};
+    \node[workflowbox, below=of returns] (eda) {Run exploratory diagnostics};
+    \node[workflowbox, below=of eda] (pca) {Apply PCA from scratch with NumPy};
+    \node[workflowbox, below=of pca] (simulate) {Simulate random portfolios and forward paths};
+    \node[workflowbox, below=of simulate] (risk) {Estimate VaR, CVaR, and drawdown};
+
+    \draw[workflowarrow] (load) -- (availability);
+    \draw[workflowarrow] (availability) -- (returns);
+    \draw[workflowarrow] (returns) -- (eda);
+    \draw[workflowarrow] (eda) -- (pca);
+    \draw[workflowarrow] (pca) -- (simulate);
+    \draw[workflowarrow] (simulate) -- (risk);
+  \end{tikzpicture}
+\end{frame}
+
+\begin{frame}{Market Overview}
+  \centering
+  \includegraphics[width=0.92\linewidth,height=0.70\textheight,keepaspectratio]{../plots/eda_overview.png}
+
+  \small Returns are correlated and volatility varies over time, motivating dimensionality reduction and simulation.
+\end{frame}
+
+\begin{frame}{PCA: Mathematical Steps}
+  \small
+  \setlength{\abovedisplayskip}{3pt}
+  \setlength{\belowdisplayskip}{3pt}
+  \setlength{\abovedisplayshortskip}{2pt}
+  \setlength{\belowdisplayshortskip}{2pt}
+  \begin{enumerate}
+    \item Build return matrix: $X \in \mathbb{R}^{n \times p}$.
+    \item Standardize columns:
+      \[
+      Z = \frac{X - \mu}{\sigma}
+      \]
+    \item Covariance matrix:
+      \[
+      C = \frac{Z^\top Z}{n - 1}
+      \]
+    \item Eigen-decomposition:
+      \[
+      C v_i = \lambda_i v_i
+      \]
+    \item Sort eigenvalues in descending order and stack the top $k$ eigenvectors:
+      \[
+      V_k =
+      \begin{bmatrix}
+      \vert & \vert &        & \vert \\
+      v_1   & v_2   & \cdots & v_k   \\
+      \vert & \vert &        & \vert
+      \end{bmatrix}
+      \]
+    \item Projection of the data:
+      \[
+      \text{PC scores} = ZV_k
+      \]
+  \end{enumerate}
+\end{frame}
+
+\begin{frame}[fragile]{PCA: NumPy Implementation}
+  \centering
+  \colorbox{gray!18}{%
+    \parbox{0.88\linewidth}{%
+      \textcolor{red!65}{\large$\bullet$}\hspace{0.25em}
+      \textcolor{yellow!70!black}{\large$\bullet$}\hspace{0.25em}
+      \textcolor{green!55!black}{\large$\bullet$}
+      \hfill\scriptsize\texttt{pca.py}
+    }%
+  }
+
+  \vspace{-0.15em}
+  \begin{lstlisting}[style=pythonlight]
+# Matrix conversion
+X = returns_df.to_numpy()
+
+# Mean and scale
+X_mean = X.mean(axis=0)
+X_std_dev = X.std(axis=0, ddof=1)
+X_std = (X - X_mean) / X_std_dev
+
+# Covariance
+cov = (X_std.T @ X_std) / (X_std.shape[0] - 1)
+
+# Eigenvectors and component sorting
+eigenvalues, eigenvectors = np.linalg.eigh(cov)
+sort_idx = np.argsort(eigenvalues)[::-1]
+eigenvalues = eigenvalues[sort_idx]
+eigenvectors = eigenvectors[:, sort_idx]
+
+# Variance ratio and projection
+variance_ratio = eigenvalues / eigenvalues.sum()
+pc_scores = X_std @ eigenvectors
+  \end{lstlisting}
+\end{frame}
+
+\begin{frame}{PCA Visualization}
+  \centering
+  \includegraphics[width=0.92\linewidth,height=0.70\textheight,keepaspectratio]{../plots/pca_scree_and_scores.png}
+
+  \small The first components explain most common market movement, while score clusters show time-varying regimes.
+\end{frame}
+
+\begin{frame}{Monte Carlo: Key Steps}
+  \begin{enumerate}
+    \item Estimate mean returns $\mu$ and covariance $\Sigma$.
+    \item Generate random portfolio weights.
+    \item Normalize weights so $\sum_i w_i = 1$.
+    \item Compute annual return:
+      \[
+      r_p = 252 \cdot w^\top \mu
+      \]
+    \item Compute annual volatility:
+      \[
+      \sigma_p = \sqrt{252} \sqrt{w^\top \Sigma w}
+      \]
+    \item Rank portfolios by Sharpe ratio.
+  \end{enumerate}
+\end{frame}
+
+\begin{frame}[fragile]{Monte Carlo: NumPy Functions}
+  \centering
+  \colorbox{gray!18}{%
+    \parbox{0.88\linewidth}{%
+      \textcolor{red!65}{\large$\bullet$}\hspace{0.25em}
+      \textcolor{yellow!70!black}{\large$\bullet$}\hspace{0.25em}
+      \textcolor{green!55!black}{\large$\bullet$}
+      \hfill\scriptsize\texttt{monte\_carlo.py}
+    }%
+  }
+
+  \vspace{-0.15em}
+  \begin{lstlisting}[style=pythonlight]
+rng = np.random.default_rng(seed)
+
+weights = rng.random((n_portfolios, n_assets))
+weights = weights / weights.sum(axis=1, keepdims=True)
+
+annual_return = 252 * (weights @ mean_daily_returns)
+annual_vol = np.sqrt(252) * np.sqrt(
+    np.einsum("ij,jk,ik->i", weights, cov, weights)
+)
+
+paths = rng.multivariate_normal(mu, cov, size=(n_paths, 252))
+portfolio_returns = paths @ best_weights
+portfolio_paths = np.cumprod(1 + portfolio_returns, axis=1)
+var_95 = np.percentile(portfolio_returns, 5)
+  \end{lstlisting}
+\end{frame}
+
+\begin{frame}{Efficient Frontier Approximation}
+  \centering
+  \includegraphics[width=0.92\linewidth,height=0.70\textheight,keepaspectratio]{../plots/efficient_frontier.png}
+
+  \small Random portfolios reveal the return-volatility tradeoff and identify high-Sharpe and low-risk candidates.
+\end{frame}
+
+\begin{frame}{Forward Portfolio Paths}
+  \centering
+  \includegraphics[width=0.92\linewidth,height=0.70\textheight,keepaspectratio]{../plots/monte_carlo_paths.png}
+
+  \small Simulated paths show a broad range of possible outcomes despite using the same optimized weights.
+\end{frame}
+
+\begin{frame}{Risk Diagnostics}
+  \centering
+  \includegraphics[width=0.92\linewidth,height=0.70\textheight,keepaspectratio]{../plots/portfolio_risk_report.png}
+
+  \small Tail-loss and drawdown views summarize downside risk beyond average return and volatility.
+\end{frame}
+
+\begin{frame}{Performance Benchmarks}
+  \begin{columns}
+    \column{0.5\textwidth}
+    \centering
+    \includegraphics[width=\linewidth,height=0.58\textheight,keepaspectratio]{../plots/simulation_speed_benchmark.png}
+    \column{0.5\textwidth}
+    \centering
+    \includegraphics[width=\linewidth,height=0.58\textheight,keepaspectratio]{../plots/covariance_benchmark.png}
+  \end{columns}
+
+  \small Vectorization gives large speedups, while covariance timing grows with asset count.
+\end{frame}
+
+\begin{frame}{Takeaways}
+  \small
+  \begin{itemize}
+    \item PCA compresses correlated return variation into orthogonal factors.
+    \item Monte Carlo samples feasible portfolios and future paths.
+    \item Vectorized NumPy operations make the simulation scalable.
+    \item Risk metrics summarize tail loss and drawdown behavior.
+  \end{itemize}
+
+  \vspace{0.5em}
+  \begin{block}{Sundar Pichai}
+    \scriptsize
+    ``Today, 75\% of all new code at Google is now AI-generated and approved by engineers, up from 50\% last fall. We're now shifting to truly agentic workflows''
+
+    \vspace{0.25em}
+    \hfill
+    \tikz[baseline=-0.5ex,scale=0.17]{
+      \draw[rounded corners=2pt, fill=blue!10, draw=blue!55!black, line width=0.8pt] (0,0) rectangle (1.7,1.2);
+      \fill[blue!55!black] (0.45,0.72) circle (0.12);
+      \fill[blue!55!black] (1.25,0.72) circle (0.12);
+      \draw[blue!55!black, line width=0.8pt] (0.55,0.35) -- (1.15,0.35);
+      \draw[blue!55!black, line width=0.8pt] (0.85,1.2) -- (0.85,1.55);
+      \fill[blue!55!black] (0.85,1.62) circle (0.08);
+    }
+    \hspace{0.25em}\texttt{Codex}
+  \end{block}
+\end{frame}
+
+\end{document}

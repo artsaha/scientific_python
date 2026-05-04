@@ -1,0 +1,28 @@
+\frametitle{Monte Carlo: NumPy Functions}
+\centering
+  \colorbox{gray!18}{%
+    \parbox{0.88\linewidth}{%
+      \textcolor{red!65}{\large$\bullet$}\hspace{0.25em}
+      \textcolor{yellow!70!black}{\large$\bullet$}\hspace{0.25em}
+      \textcolor{green!55!black}{\large$\bullet$}
+      \hfill\scriptsize\texttt{monte\_carlo.py}
+    }%
+  }
+
+  \vspace{-0.15em}
+  \begin{lstlisting}[style=pythonlight]
+rng = np.random.default_rng(seed)
+
+weights = rng.random((n_portfolios, n_assets))
+weights = weights / weights.sum(axis=1, keepdims=True)
+
+annual_return = 252 * (weights @ mean_daily_returns)
+annual_vol = np.sqrt(252) * np.sqrt(
+    np.einsum("ij,jk,ik->i", weights, cov, weights)
+)
+
+paths = rng.multivariate_normal(mu, cov, size=(n_paths, 252))
+portfolio_returns = paths @ best_weights
+portfolio_paths = np.cumprod(1 + portfolio_returns, axis=1)
+var_95 = np.percentile(portfolio_returns, 5)
+  \end{lstlisting}

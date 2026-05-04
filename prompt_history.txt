@@ -1,0 +1,11 @@
+Carefully analyse sp500_project_plan.md. The data download may be in separate file, namely data.py. Then data can be loaded, with Monte Carlo simulation and PCA being implemented alongside the rest of steps in simulator.ipynb notebook. At the moment no need to run and verify the code, but it should be executable. 
+
+Enable saving the plots in separate folder plots in simulator.ipynb
+
+In simulator.ipynb the data download should be saved to a csv file, and further accessed through reading the CSV file, not downloading again
+
+
+Discarded prompt with result, found no need to publish an app, although it is easily deployable from github to streamlit 
+
+I've put up in the carlo folder the sp500_prices.csv for making a streamlit app for showcasing all of the plots/analysis of simulator.ipynb in the app. Let us create a streamlit app in the carlo folder. 
+
